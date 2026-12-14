@@ -298,8 +298,8 @@
   background: transparent;
   border-bottom: 2px solid var(--accent-strong);
   box-shadow: none;
-  color: var(--current-foreground);
-  border-color: var(--current-foreground);
+  color: var(--primary);
+  border-color: var(--primary);
 }
 .toolbar-actions {
   display: flex;

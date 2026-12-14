@@ -14,9 +14,8 @@ nothing else. It never keeps a second copy of what lives elsewhere: people and s
 sales, custom orders and matters (what waits for a person) live in Agency Hub, accounting
 in the ledger; a task links to them, it does not mirror them. The owner signs in with the
 hub's one-time code («Войти через хаб», `deploy/README.md`, `src/server/hub-signin.ts`).
-The classic skin takes Hub's look from `vendor/hub-look` (re-vendor from a clean hub commit
-with `node scripts/vendor-look.mjs`); the «focus» skin keeps its own values. The one map of
-the system is `~/code/SYSTEM.md` on the owner's machine.
+TaskIndex keeps its own look (the classic and «focus» skins in `src/web/tokens.css`). The
+one map of the system is `~/code/SYSTEM.md` on the owner's machine.
 
 ## Окружение и проверки
 

@@ -361,7 +361,7 @@ export function Board({
                     <Empty className="column-empty">
                       <EmptyDescription>
                         {definition.id === 'doing'
-                          ? 'Начните с одной задачи'
+                          ? 'Начни с одной задачи'
                           : definition.id === 'done'
                             ? 'Здесь будут маленькие победы'
                             : definition.hint}
