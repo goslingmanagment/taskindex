@@ -7,9 +7,6 @@
 !index.html
 !src
 !src/**
-!vendor
-!vendor/hub-look
-!vendor/hub-look/**
 !public
 !public/favicon.svg
 !drizzle
