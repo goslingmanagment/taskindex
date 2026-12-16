@@ -569,6 +569,16 @@ function redoneOwnerFields(
     );
   return overridden;
 }
+// Only an implicit exit needs settling. Explicit focus changes restore the original key.
+function undoDropsFocus(task: Task, values: Record<string, unknown>) {
+  return (
+    task.focus &&
+    task.focusKey !== null &&
+    (values.archived === true || values.status === 'done') &&
+    !Object.hasOwn(values, 'focus') &&
+    !Object.hasOwn(values, 'focusKey')
+  );
+}
 function applyUndo(s: Session, p: CommandOf<'undo'>['payload']): CommandResult {
   const target =
     'seq' in p
@@ -666,6 +676,14 @@ function applyUndo(s: Session, p: CommandOf<'undo'>['payload']): CommandResult {
     const keys = created
       ? Object.keys(record).filter((k) => isSubjectField(kind, k))
       : Object.keys(values);
+    // An agent cannot undo a reopening over the owner's later selection.
+    if (
+      !created &&
+      isAgent(s) &&
+      isTask(record) &&
+      undoDropsFocus(record, values)
+    )
+      keys.push('focus', 'focusKey');
     const later = s.history
       .forRecord(kind, record.id, last.recordRevision)
       .filter((e) => !targetSeqs.has(e.seq));
@@ -699,6 +717,12 @@ function applyUndo(s: Session, p: CommandOf<'undo'>['payload']): CommandResult {
   for (const inverse of inverses) {
     const before = structuredClone(inverse.record);
     Object.assign(inverse.record, inverse.values);
+    if (
+      !isAgent(s) &&
+      isTask(inverse.record) &&
+      undoDropsFocus(inverse.record, inverse.values)
+    )
+      settleFocus(s, inverse.record, undefined, undefined);
     const changes = s.emit(inverse.kind, before, inverse.record);
     if (isComment(inverse.record) && isComment(before)) {
       const task = get(s.state, 'task', inverse.record.taskId);
@@ -1014,12 +1038,17 @@ function applyTaskSync(
       skipped.push({ field: 'originUrl', reason: 'owner' });
     else patch.originUrl = origin.url;
   }
-  record.originVersion = origin.version!;
   const moves =
     (patch.area !== undefined && patch.area !== record.area) ||
     (patch.status !== undefined && patch.status !== record.status);
-  Object.assign(record, patch);
+  const { focus, ...rest } = patch as { focus?: boolean } & Record<
+    string,
+    unknown
+  >;
+  Object.assign(record, rest);
   if (moves) record.orderKey = order(s.state, record, undefined);
+  settleFocus(s, record, focus, undefined);
+  record.originVersion = origin.version!;
   return {
     record,
     changes: s.emit('task', before, record),

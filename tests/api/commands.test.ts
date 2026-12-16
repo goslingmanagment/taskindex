@@ -1,5 +1,5 @@
 import { afterEach, describe, it, expect } from 'vitest';
-import { fixture, success } from './helpers.js';
+import { fixture, owner, success } from './helpers.js';
 import {
   generation,
   getSetting,
@@ -14,11 +14,12 @@ import {
   exportWorkspace,
   importWorkspace,
 } from '../../src/server/admin.js';
-import { applyEvent } from '../../src/shared/commands.js';
+import { applyCommand, applyEvent } from '../../src/shared/commands.js';
 import { snapshotSchema } from '../../src/shared/domain-schemas.js';
 import { defaultAppearance } from '../../src/shared/domain-schemas.js';
 import { SEEDED_LABELS } from '../../src/shared/labels.js';
 import type {
+  CommandOf,
   OperationSuccess,
   Task,
   WorkspaceState,
@@ -864,6 +865,227 @@ describe('comments, snapshots, export and stream', () => {
       '/api/events/stream?generation=old&since=0',
     );
     expect(await reset.text()).toContain('event: reset');
+  });
+});
+function syncTask(
+  version: string,
+  fields: Partial<Pick<Task, 'focus' | 'status'>> = {},
+): CommandOf<'task.sync'> {
+  return {
+    command: 'task.sync',
+    payload: {
+      origin: { system: 'hub', ref: 't', version },
+      fields: { area: 'agency', title: 'T', ...fields },
+    },
+  };
+}
+describe('focus on undo', () => {
+  it.each(['seq', 'operationId'])(
+    'undoes a focused creation by %s and restores the original desk position on redo',
+    async (by) => {
+      const f = setup();
+      const created = success(
+        await f.post({
+          command: 'task.create',
+          payload: {
+            area: 'agency',
+            title: 'T',
+            focus: true,
+            checklist: [{ text: 'Step' }],
+          },
+        }),
+      );
+      const before = f.state();
+      const key = before.tasks[0]!.focusKey;
+      const payload =
+        by === 'seq'
+          ? { seq: created.events[0]!.seq }
+          : { operationId: created.operationId };
+      const undone = success(await f.post({ command: 'undo', payload }));
+      const event = undone.events[0]!;
+      expect(event.changes).toMatchObject({
+        archived: { from: false, to: true },
+        focus: { from: true, to: false },
+        focusKey: { from: key, to: null },
+        focusLeftAt: { from: null, to: event.at },
+      });
+      const archived = f.state();
+      expect(archived.tasks[0]).toMatchObject({
+        archived: true,
+        focus: false,
+        focusKey: null,
+        focusLeftAt: event.at,
+      });
+      expect(archived.steps[0]!.removedAt).toBe(by === 'seq' ? null : event.at);
+      expect(undone.events.reduce(applyEvent, before)).toEqual(archived);
+
+      const redone = success(
+        await f.post({
+          command: 'undo',
+          payload: { operationId: undone.operationId },
+        }),
+      );
+      expect(f.state().tasks[0]).toMatchObject({
+        archived: false,
+        focus: true,
+        focusKey: key,
+        focusLeftAt: null,
+      });
+      expect(f.state().steps[0]!.removedAt).toBeNull();
+      expect(redone.events.reduce(applyEvent, archived)).toEqual(f.state());
+    },
+  );
+  it.each(['done', 'archived'])(
+    'only the owner can undo a return from %s after selecting the task',
+    async (from) => {
+      const f = setup();
+      const agent = { role: 'agent' };
+      const status = from === 'done' ? 'done' : 'todo';
+      const created = success(await f.post(syncTask('1', { status }), agent));
+      const id = created.events[0]!.entityId;
+      if (from === 'archived') {
+        const payload = { id, baseRevision: 1 };
+        success(await f.post({ command: 'task.archive', payload }, agent));
+      }
+      const reopened = success(
+        await f.post(
+          from === 'done'
+            ? {
+                command: 'task.move',
+                payload: { id, baseRevision: 1, status: 'todo' },
+              }
+            : { command: 'task.restore', payload: { id, baseRevision: 2 } },
+          agent,
+        ),
+      );
+      const baseRevision = reopened.events[0]!.recordRevision;
+      success(
+        await f.post({
+          command: 'task.update',
+          payload: { id, baseRevision, focus: true },
+        }),
+      );
+      const before = f.state();
+      const seq = latestSeq(f.db);
+      const undo = {
+        command: 'undo',
+        payload: { operationId: reopened.operationId },
+      } as const;
+      for (const confirmOwnerFields of [false, true]) {
+        const denied = await f.post(undo, { ...agent, confirmOwnerFields });
+        expect(denied.status).toBe(409);
+        expect(denied.body).toMatchObject({
+          code: 'conflict',
+          conflicts: [
+            {
+              entityId: id,
+              fields: expect.arrayContaining(['focus', 'focusKey']),
+            },
+          ],
+        });
+        expect(f.state()).toEqual(before);
+        expect(latestSeq(f.db)).toBe(seq);
+      }
+      const undone = success(await f.post(undo));
+      expect(f.state().tasks[0]).toMatchObject({
+        status,
+        archived: from === 'archived',
+        focus: false,
+        focusKey: null,
+        focusLeftAt: undone.events[0]!.at,
+      });
+      expect(undone.events.reduce(applyEvent, before)).toEqual(f.state());
+    },
+  );
+});
+describe('focus on source updates', () => {
+  it('appends a newly focused task and keeps its position on later syncs', async () => {
+    const f = setup();
+    success(
+      await f.post({
+        command: 'task.create',
+        payload: { area: 'agency', title: 'First', focus: true },
+      }),
+    );
+    success(await f.post(syncTask('1'), { role: 'agent' }));
+    const before = f.state();
+    const synced = success(await f.post(syncTask('2', { focus: true })));
+    expect(synced.results[0]!.applied).toContain('focus');
+    const task = f.state().tasks.find((t) => t.originRef === 't')!;
+    expect(task).toMatchObject({
+      originVersion: '2',
+      focus: true,
+      focusKey: expect.any(String),
+      focusLeftAt: null,
+    });
+    const firstKey = before.tasks.find((t) => t.focus)!.focusKey!;
+    expect(task.focusKey! > firstKey).toBe(true);
+    expect(synced.events.reduce(applyEvent, before)).toEqual(f.state());
+    const omitted = success(await f.post(syncTask('3')));
+    expect(omitted.results[0]!.applied).not.toContain('focus');
+    expect(omitted.results[0]!.record).toMatchObject({
+      focus: true,
+      focusKey: task.focusKey,
+    });
+    const locked = success(await f.post(syncTask('4', { focus: false })));
+    expect(locked.results[0]!.skipped).toContainEqual({
+      field: 'focus',
+      reason: 'owner',
+    });
+    expect(locked.results[0]!.record).toMatchObject({
+      focus: true,
+      focusKey: task.focusKey,
+    });
+  });
+  it('clears the key and timestamps an explicit exit on an unlocked task', async () => {
+    const f = setup();
+    success(await f.post(syncTask('1'), { role: 'agent' }));
+    // Selecting through the API would lock focus against subsequent syncs.
+    const state = f.state();
+    Object.assign(state.tasks[0]!, { focus: true, focusKey: 'a0' });
+    const now = '2026-09-08T13:00:00.000Z';
+    const { result } = applyCommand(state, syncTask('2', { focus: false }), {
+      actor: owner,
+      now,
+      ids: () => 'unused',
+    });
+    expect(result.applied).toContain('focus');
+    expect(result.record).toMatchObject({
+      focus: false,
+      focusKey: null,
+      focusLeftAt: now,
+    });
+  });
+  it('stores a rejected focus request without advancing the source version', async () => {
+    const f = setup();
+    const agent = { role: 'agent' };
+    success(await f.post(syncTask('1', { status: 'done' }), agent));
+    const before = f.state();
+    const seq = latestSeq(f.db);
+    const focus = syncTask('3', { focus: true });
+    const rejected = await f.post(focus, { id: 'select' });
+    expect(rejected).toMatchObject({ status: 400, body: { code: 'invalid' } });
+    expect(f.state()).toEqual(before);
+    expect(latestSeq(f.db)).toBe(seq);
+
+    success(await f.post(syncTask('2', { status: 'todo' }), agent));
+    const reopened = f.state();
+    expect(reopened.tasks[0]).toMatchObject({
+      status: 'todo',
+      originVersion: '2',
+    });
+    const invalid = await f.post(
+      syncTask('3', { status: 'done', focus: true }),
+    );
+    expect(invalid).toMatchObject({ status: 400, body: { code: 'invalid' } });
+    expect(await f.post(focus, { id: 'select' })).toEqual(rejected);
+    expect(f.state()).toEqual(reopened);
+    const retry = success(await f.post(focus, { id: 'select-again' }));
+    expect(retry.results[0]!.record).toMatchObject({
+      focus: true,
+      focusKey: expect.any(String),
+      originVersion: '3',
+    });
   });
 });
 describe('desk order (plan 13)', () => {
