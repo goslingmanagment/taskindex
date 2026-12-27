@@ -8,8 +8,9 @@ export const cacheControl = (path: string) =>
   /[/\\]assets[/\\]/.test(path)
     ? 'public, max-age=31536000, immutable'
     : 'no-cache';
-// onFound runs after serveStatic built its Response, so the header goes on
-// c.res (merged into that Response by Hono), not through c.header().
+// The header goes on c.res: Hono merges it into the Response serveStatic
+// returns, whether onFound runs before that Response is built (node-server
+// 2.1.12 and later) or after it.
 const withCache = (path: string, c: Context) =>
   c.res.headers.set('Cache-Control', cacheControl(path));
 // Serves the built client from `root` with an index.html fallback for deep links.

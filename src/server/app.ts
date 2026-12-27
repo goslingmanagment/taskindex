@@ -109,19 +109,13 @@ export function createApp(options: AppOptions) {
       onError: bodyLimitError('Слишком большой пакет.'),
     }),
   );
-  app.on(
-    ['GET', 'POST'],
-    '/api/auth/*',
-    async (c): Promise<Response> =>
-      options.auth
-        ? options.auth.handler(c.req.raw)
-        : c.json(
-            new DomainError(
-              'unauthorized',
-              'Авторизация не настроена.',
-            ).toJSON(),
-            401,
-          ),
+  app.on(['GET', 'POST'], '/api/auth/*', async (c): Promise<Response> =>
+    options.auth
+      ? options.auth.handler(c.req.raw)
+      : c.json(
+          new DomainError('unauthorized', 'Авторизация не настроена.').toJSON(),
+          401,
+        ),
   );
 
   const withHealth = registerHealthRoutes(app, deps);

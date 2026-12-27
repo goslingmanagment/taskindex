@@ -868,10 +868,8 @@ export type Resolved =
   | { kind: 'write'; spec: WriteSpec; rest: string[] }
   | { kind: 'service'; spec: ServiceSpec; rest: string[] };
 
-export const commandName = (spec: {
-  group: string;
-  action?: string;
-}): string => (spec.action ? `${spec.group} ${spec.action}` : spec.group);
+export const commandName = (spec: { group: string; action?: string }): string =>
+  spec.action ? `${spec.group} ${spec.action}` : spec.group;
 
 // Every action of a group in help order: reads, writes, service commands.
 export function groupActions(
