@@ -1,4 +1,4 @@
-import { createMiddleware } from 'hono/factory';
+import { defineMiddleware } from 'hono/handler';
 import { fail } from '../../shared/errors.js';
 import {
   authorizeRequest,
@@ -24,7 +24,7 @@ const SESSIONLESS_AUTH = [
 // One gate for every /api/* request: who is asking, whether writes are open
 // and whether the Origin of an owner write is trusted.
 export const createAuthMiddleware = (deps: Deps) =>
-  createMiddleware<Env>(async (c, next) => {
+  defineMiddleware<Env>(async (c, next) => {
     const { db, options, origins, opened } = deps;
     if (c.req.path.startsWith('/api/auth/')) {
       // Agent keys are issued and revoked only by taskindex-admin; no HTTP
