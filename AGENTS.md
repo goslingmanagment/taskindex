@@ -19,7 +19,7 @@ one map of the system is `~/code/SYSTEM.md` on the owner's machine.
 
 ## Окружение и проверки
 
-- Node 26.7.0 (`.node-version`; `fnm use` / `nvm use`), `npm ci`. CLI и API
+- Node 26.15.1 (`.node-version`; `fnm use` / `nvm use`), `npm ci`. CLI и API
   проверять только в одноразовом sandbox: `eval "$(npm run -s sandbox)"`.
   `setup:dev` в основном чекауте не запускать: там живёт база владельца.
 - Локально — typecheck, lint и тесты затронутого. Полный `npm run check`

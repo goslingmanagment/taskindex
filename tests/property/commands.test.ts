@@ -1,5 +1,5 @@
 import { it, expect } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import {
   applyCommand,
   applyEvent,
@@ -16,8 +16,8 @@ import { agent, nightShift, owner } from '../api/helpers.js';
 import { defaultAppearance } from '../../src/shared/domain-schemas.js';
 import { SEEDED_LABELS } from '../../src/shared/labels.js';
 const actors: Actor[] = [owner, agent, { ...agent, scope: 'tasks' }];
-it('random command sequences by owner and agents preserve invariants, the event projection and the owner-only policy', () => {
-  fc.assert(
+it('random command sequences by owner and agents preserve invariants, the event projection and the owner-only policy', async () => {
+  await fc.assert(
     fc.property(
       fc.array(
         fc.record({

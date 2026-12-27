@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { createMiddleware } from 'hono/factory';
+import { defineMiddleware } from 'hono/handler';
 import { DomainError } from '../../shared/errors.js';
 import type { Logger } from '../log.js';
 import type { Env } from './deps.js';
@@ -12,7 +12,7 @@ const requestIdPattern = /^[A-Za-z0-9_-]{1,128}$/;
 // Rejections are warnings, commands are info, everything else is debug:
 // LOG_LEVEL=debug shows every /api/* request, warn only refusals.
 export const createRequestLog = (logger: Logger) =>
-  createMiddleware<Env>(async (c, next) => {
+  defineMiddleware<Env>(async (c, next) => {
     const started = Date.now();
     const given = c.req.header('x-request-id');
     const requestId =
